@@ -1,0 +1,34 @@
+name: macOS-App bauen
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: App bauen und testen
+        run: |
+          /bin/sh mac/build.sh "$PWD"
+          python3 tests/subagent-approvals.py
+          python3 tests/subagent-completion.py
+      - name: Signatur prüfen und App verpacken
+        env:
+          APP: 'Pixelwarte'
+        run: |
+          codesign --verify --strict "$APP.app"
+          mkdir -p artifacts
+          ditto -c -k --sequesterRsrc --keepParent "$APP.app" "artifacts/$APP.zip"
+          (cd artifacts && shasum -a 256 "$APP.zip" > "$APP.zip.sha256")
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Pixelwarte-macOS
+          path: artifacts/
+          if-no-files-found: error

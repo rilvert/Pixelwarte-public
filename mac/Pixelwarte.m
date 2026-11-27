@@ -300,7 +300,8 @@ static BOOL codexRuntimeAvailable(void) {
 }
 
 static NSString *eventReport(NSString *source, NSInteger count, BOOL configured) {
-    if (count > 0) return [NSString stringWithFormat:@"%ld Sitzungen · Statusmeldungen empfangen", (long)count];
+    if (count == 1) return @"1 Sitzung · Statusmeldungen empfangen";
+    if (count > 1) return [NSString stringWithFormat:@"%ld Sitzungen · Statusmeldungen empfangen", (long)count];
     if (!configured) return @"Ereignisanbindung noch nicht eingerichtet";
     if ([source isEqual:@"codex"]) return @"Wartet auf lokale Sitzung · Hooks in Codex prüfen";
     return @"Wartet auf lokale Sitzung im Code-Tab";
@@ -401,13 +402,38 @@ static NSString *claudeDesktopSession(NSString *cliId) {
 @property(strong) NSSound *statusSound;
 @property(strong) NSPanel *attentionPanel;
 @property(strong) NSTextField *attentionText;
+@property(strong) NSButton *attentionOpen;
+@property(strong) NSButton *attentionShow;
+@property(strong) NSButton *attentionLater;
 @property(strong) NSMutableSet<NSString *> *knownInputs;
 @property(strong) NSArray *attentionAgents;
 @property(strong) NSTimer *monitorTimer;
+@property BOOL english;
 @end
 @implementation Desktop
+- (NSString *)german:(NSString *)german english:(NSString *)english {
+    return self.english ? english : german;
+}
+- (void)refreshMainMenu {
+    NSMenu *bar = [NSMenu new];
+    NSMenuItem *app = [NSMenuItem new];
+    [bar addItem:app];
+    app.submenu = [NSMenu new];
+    [app.submenu addItemWithTitle:[self german:@"Pixelwarte beenden" english:@"Quit Pixelwarte"]
+                          action:@selector(terminate:) keyEquivalent:@"q"];
+    NSMenuItem *edit = [NSMenuItem new];
+    [bar addItem:edit];
+    edit.submenu = [[NSMenu alloc] initWithTitle:[self german:@"Bearbeiten" english:@"Edit"]];
+    for (NSArray *item in @[@[@"Ausschneiden",@"Cut",@"cut:",@"x"], @[@"Kopieren",@"Copy",@"copy:",@"c"],
+                            @[@"Einsetzen",@"Paste",@"paste:",@"v"], @[@"Alles auswählen",@"Select All",@"selectAll:",@"a"]]) {
+        [edit.submenu addItemWithTitle:[self german:item[0] english:item[1]]
+                               action:NSSelectorFromString(item[2]) keyEquivalent:item[3]];
+    }
+    NSApp.mainMenu = bar;
+}
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
     self.knownInputs = [NSMutableSet set];
+    self.english = ![[NSUserDefaults.standardUserDefaults stringForKey:@"PixelwarteLanguage"] isEqualToString:@"de"];
     self.monitorTimer = [NSTimer scheduledTimerWithTimeInterval:3 repeats:YES block:^(NSTimer *timer) {
         // Native timer also runs when WebKit throttles a hidden/minimized window.
         [self.view evaluateJavaScript:@"if (typeof pollLive === 'function' && sourceSettings.live) void pollLive();" completionHandler:nil];
@@ -425,13 +451,11 @@ static NSString *claudeDesktopSession(NSString *cliId) {
             if (error) NSLog(@"Pixelwarte: %@", error);
         }
     });
-    NSMenu *bar=[NSMenu new];NSMenuItem *item=[NSMenuItem new];[bar addItem:item];NSMenu *menu=[NSMenu new];item.submenu=menu;
-    [menu addItemWithTitle:@"Pixelwarte beenden" action:@selector(terminate:) keyEquivalent:@"q"];
-    NSMenuItem *edit=[NSMenuItem new];[bar addItem:edit];edit.submenu=[[NSMenu alloc]initWithTitle:@"Bearbeiten"];
-    for(NSArray *v in @[@[@"Ausschneiden",@"cut:",@"x"],@[@"Kopieren",@"copy:",@"c"],@[@"Einsetzen",@"paste:",@"v"],@[@"Alles auswählen",@"selectAll:",@"a"]])
-        [edit.submenu addItemWithTitle:v[0] action:NSSelectorFromString(v[1]) keyEquivalent:v[2]];
-    NSApp.mainMenu=bar;
+    [self refreshMainMenu];
     WKWebViewConfiguration *config=[WKWebViewConfiguration new];
+    [config.userContentController addUserScript:[[WKUserScript alloc]
+        initWithSource:self.english ? @"window.pixelwarteNativeLanguage = 'en'" : @"window.pixelwarteNativeLanguage = 'de'"
+        injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"pixelwarte"];
     self.window=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,1100,760) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
     self.window.title=@"Pixelwarte";self.window.minSize=NSMakeSize(650,480);[self.window center];[self.window setFrameAutosaveName:@"Pixelwarte"];
@@ -470,7 +494,6 @@ static NSString *claudeDesktopSession(NSString *cliId) {
     if (!self.attentionPanel) {
         self.attentionPanel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,420,185)
             styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
-        self.attentionPanel.title = @"Pixelwarte · Deine Eingabe wird benötigt";
         self.attentionPanel.level = NSFloatingWindowLevel;
         self.attentionPanel.hidesOnDeactivate = NO;
         self.attentionPanel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces|NSWindowCollectionBehaviorFullScreenAuxiliary;
@@ -478,24 +501,30 @@ static NSString *claudeDesktopSession(NSString *cliId) {
         self.attentionText.frame = NSMakeRect(20,65,380,100);
         self.attentionText.font = [NSFont systemFontOfSize:15 weight:NSFontWeightMedium];
         [self.attentionPanel.contentView addSubview:self.attentionText];
-        NSButton *open = [NSButton buttonWithTitle:@"Agent öffnen" target:self action:@selector(openAttention:)];
-        open.frame = NSMakeRect(256,16,148,34);
-        [self.attentionPanel.contentView addSubview:open];
-        NSButton *pixelwarte = [NSButton buttonWithTitle:@"Zur Pixelwarte" target:self action:@selector(showPixelwarte:)];
-        pixelwarte.frame = NSMakeRect(106,16,140,34);
-        [self.attentionPanel.contentView addSubview:pixelwarte];
-        NSButton *later = [NSButton buttonWithTitle:@"Später" target:self action:@selector(dismissAttention:)];
-        later.frame = NSMakeRect(16,16,80,34);
-        [self.attentionPanel.contentView addSubview:later];
+        self.attentionOpen = [NSButton buttonWithTitle:@"" target:self action:@selector(openAttention:)];
+        self.attentionOpen.frame = NSMakeRect(256,16,148,34);
+        [self.attentionPanel.contentView addSubview:self.attentionOpen];
+        self.attentionShow = [NSButton buttonWithTitle:@"" target:self action:@selector(showPixelwarte:)];
+        self.attentionShow.frame = NSMakeRect(106,16,140,34);
+        [self.attentionPanel.contentView addSubview:self.attentionShow];
+        self.attentionLater = [NSButton buttonWithTitle:@"" target:self action:@selector(dismissAttention:)];
+        self.attentionLater.frame = NSMakeRect(16,16,80,34);
+        [self.attentionPanel.contentView addSubview:self.attentionLater];
     }
+    self.attentionPanel.title = [self german:@"Pixelwarte · Deine Eingabe wird benötigt" english:@"Pixelwarte · Your input is needed"];
+    self.attentionOpen.title = [self german:@"Agent öffnen" english:@"Open Agent"];
+    self.attentionShow.title = [self german:@"Zur Pixelwarte" english:@"Show Pixelwarte"];
+    self.attentionLater.title = [self german:@"Später" english:@"Later"];
     NSMutableArray *names = [NSMutableArray array];
     for (NSDictionary *agent in agents) {
         NSString *name = stringValue(agent[@"name"]);
         if (name.length) [names addObject:[name substringToIndex:MIN(name.length,90)]];
         if (names.count == 3) break;
     }
-    self.attentionText.stringValue = [NSString stringWithFormat:@"%@\n\n%@",
-        [names componentsJoinedByString:@"\n"], current.count == 1 ? @"Wartet auf deine Antwort oder Freigabe." : @"Mehrere Agenten brauchen deine Antwort oder Freigabe."];
+    NSString *request = current.count == 1
+        ? [self german:@"Wartet auf deine Antwort oder Freigabe." english:@"Waiting for your reply or approval."]
+        : [self german:@"Mehrere Agenten brauchen deine Antwort oder Freigabe." english:@"Multiple agents need your reply or approval."];
+    self.attentionText.stringValue = [NSString stringWithFormat:@"%@\n\n%@", [names componentsJoinedByString:@"\n"], request];
     if (fresh) {
         NSRect frame = (self.window.screen ?: NSScreen.mainScreen).visibleFrame;
         [self.attentionPanel setFrameTopLeftPoint:NSMakePoint(NSMaxX(frame)-440,NSMaxY(frame)-20)];
@@ -515,8 +544,22 @@ static NSString *claudeDesktopSession(NSString *cliId) {
 }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender {return YES;}
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message replyHandler:(void (^)(id, NSString *))reply {
-    if(!message.frameInfo.isMainFrame || ![message.body isKindOfClass:NSDictionary.class]){reply(nil,@"Unbekannte Anfrage.");return;}
+    if(!message.frameInfo.isMainFrame || ![message.body isKindOfClass:NSDictionary.class]){
+        reply(nil,[self german:@"Unbekannte Anfrage." english:@"Unknown request."]);return;
+    }
     NSDictionary *body=message.body;NSString *op=body[@"op"];
+    if ([op isEqual:@"language"]) {
+        NSString *language = stringValue(body[@"language"]);
+        if (![@[@"de", @"en"] containsObject:language]) { reply(@NO, nil); return; }
+        BOOL english = [language isEqualToString:@"en"];
+        if (self.english != english) {
+            self.english = english;
+            [NSUserDefaults.standardUserDefaults setObject:language forKey:@"PixelwarteLanguage"];
+            [self refreshMainMenu];
+            [self syncAttention:self.attentionAgents sound:NO];
+        }
+        reply(@YES, nil); return;
+    }
     if ([op isEqual:@"input-alerts"] && [body[@"agents"] isKindOfClass:NSArray.class]) {
         [self syncAttention:body[@"agents"] sound:[body[@"sound"] boolValue]];
         reply(@YES, nil); return;
@@ -590,7 +633,9 @@ static NSString *claudeDesktopSession(NSString *cliId) {
         });
         return;
     }
-    if(![op isEqual:@"snapshot"]||![body[@"sources"] isKindOfClass:NSArray.class]){reply(nil,@"Unbekannte Quelle.");return;}
+    if(![op isEqual:@"snapshot"]||![body[@"sources"] isKindOfClass:NSArray.class]){
+        reply(nil,[self german:@"Unbekannte Quelle." english:@"Unknown source."]);return;
+    }
     NSArray *enabled=body[@"sources"];
     // Wie viele Tage inaktive Sitzungen noch geliefert werden (Einstellung in der Sichtbarkeit, 1–14).
     NSTimeInterval retention=24*60*60;
@@ -694,7 +739,8 @@ static NSString *claudeDesktopSession(NSString *cliId) {
             for(NSString *k in @[@"codexEvents", @"claudeEvents", @"gpt", @"claude", @"codex", @"chatgpt", @"claudeApp"]){
                 if(details[k] && [(details[k][@"provider"]?:k) isEqual:p]){ok|=[details[k][@"available"]boolValue];[lines addObject:details[k][@"message"]];}
             }
-            combined[p]=@{@"available":@(ok),@"message":lines.count?[lines componentsJoinedByString:@" · "]:@"Quelle im Menü Verbindungen auswählen."};
+            combined[p]=@{@"available":@(ok),@"messages":lines,
+                          @"message":lines.count?[lines componentsJoinedByString:@" · "]:@"Quelle im Menü Verbindungen auswählen."};
         }
         NSDictionary *result=@{@"connected":@YES,@"agents":agents,@"providers":combined,@"sources":details,@"trusted":desktop[@"trusted"]};
         dispatch_async(dispatch_get_main_queue(),^{reply(result,nil);});

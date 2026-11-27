@@ -72,6 +72,28 @@ let expanded=false,selectedId=null,events=[],positions=[],elapsed=0,lastFrame=0,
 let drag=null; // laufendes Umsetzen per Drag & Drop (siehe "Plätze umsetzen")
 const bridge=window.webkit?.messageHandlers?.pixelwarte;
 const local=Boolean(bridge);
+const staticLabels=all('[data-l10n]').map(element=>[element,null,element.textContent]);
+for(const attr of ['aria-label','title']){
+ for(const element of all('[data-l10n-'+attr+']'))staticLabels.push([element,attr,element.getAttribute(attr)]);
+}
+function renderLanguage(){
+ const language=PixelLocale.language;
+ document.documentElement.lang=language;
+ $('#language').value=language;
+ for(const [element,attr,label] of staticLabels){
+  if(attr)element.setAttribute(attr,t(label));
+  else element.textContent=t(label);
+ }
+ updateNumberFormats();
+ renderAtmo();
+ renderSound();
+ renderPause();
+ renderExpandButton();
+ renderCards();
+ render();
+ if(expanded)fitExpanded();
+ if(bridge)void bridge.postMessage({op:'language',language}).then(syncAttention).catch(()=>{});
+}
 const sourceNames={codexEvents:'Codex / Work · Sitzungen',claudeEvents:'Claude Code · Sitzungen',gpt:'Codex-Terminal',claude:'Claude-Terminal',codex:'Codex / Work · Fenster',chatgpt:'ChatGPT · Fenster',claudeApp:'Claude · Fenster'};
 let savedSources={};
 try{savedSources=JSON.parse(localStorage.getItem('pixelwarte.connections')||'{}')||{}}catch{}
@@ -99,15 +121,18 @@ async function syncEventSources(){
   if(await bridge.postMessage({op:'event-sources',sources})===true)return;
  }catch{}
  const message=$('#connectMsg');
- if(message)message.textContent='Die Auswahl ist sichtbar, konnte aber nicht an den Ereignisempfänger übergeben werden.';
+ if(message)message.textContent=t('Die Auswahl ist sichtbar, konnte aber nicht an den Ereignisempfänger übergeben werden.');
 }
 const autoLive=local && sourceSettings.live;
 const dialog=$('#dialog'),content=$('#dialogContent'),scene=$('#scene');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 const ageNames = ['Jung','Erwachsen','Reif','Senior'];
-const formatTokens = n => new Intl.NumberFormat('de-CH').format(n);
-const formatPercent = n => new Intl.NumberFormat('de-CH',{style:'percent',maximumFractionDigits:1}).format(n);
+let formatTokens,formatPercent;
+function updateNumberFormats(){
+ formatTokens=new Intl.NumberFormat(PixelLocale.locale).format;
+ formatPercent=new Intl.NumberFormat(PixelLocale.locale,{style:'percent',maximumFractionDigits:1}).format;
+}
 let prefs = {};
 try { prefs = JSON.parse(localStorage.getItem('pixelwarte.team') || '{}') || {} } catch {}
 prefs.aliases ||= {};
@@ -125,7 +150,7 @@ const idleSince = new Map();
 const contextSeeds = [11500,45500,72600,132000,29800,3800,182000,60800,17700,5200];
 function savePrefs(){
   try { localStorage.setItem('pixelwarte.team',JSON.stringify(prefs)) }
-  catch { announce('Für diese Ansicht übernommen. Der Browser konnte die Änderung nicht dauerhaft speichern.') }
+  catch { announce(t('Für diese Ansicht übernommen. Der Browser konnte die Änderung nicht dauerhaft speichern.')) }
 }
 // Notizen und Todos pro Agent, gespeichert unter pixelwarte.notes: id -> {text, todos:[{t,done}]}
 let notes={};
@@ -133,24 +158,34 @@ try{notes=JSON.parse(localStorage.getItem('pixelwarte.notes')||'{}')||{}}catch{}
 const noteOf=id=>{const n=notes[id];return {text:typeof n?.text==='string'?n.text:'',todos:Array.isArray(n?.todos)?n.todos.filter(t=>t&&typeof t.t==='string').map(t=>({t:t.t,done:!!t.done})):[]}};
 function saveNote(id,n){
   if(!n.text.trim()&&!n.todos.length)delete notes[id];else notes[id]=n;
-  try{localStorage.setItem('pixelwarte.notes',JSON.stringify(notes))}catch{announce('Die Notiz konnte nicht dauerhaft gespeichert werden.')}
+  try{localStorage.setItem('pixelwarte.notes',JSON.stringify(notes))}catch{announce(t('Die Notiz konnte nicht dauerhaft gespeichert werden.'))}
 }
-function noteBadge(id){const n=noteOf(id),open=n.todos.filter(t=>!t.done).length;return open?' · <span class="todoNote">☐ '+open+' offen</span>':n.text.trim()?' · <span class="todoNote">✎ Notiz</span>':''}
+function noteBadge(id){const n=noteOf(id),open=n.todos.filter(t=>!t.done).length;return open?' · <span class="todoNote">☐ '+esc(t('{count} offen',{count:open}))+'</span>':n.text.trim()?` · <span class="todoNote">✎ ${t('Notiz')}</span>`:''}
 function notesHTML(id){
-  return '<section class="agentNotes"><h3>Todos <span class="todoCount" id="todoCount"></span></h3><ul class="todoList" id="todoList"></ul><form id="todoForm"><div class="nameEdit"><input id="todoInput" maxlength="200" autocomplete="off" placeholder="Neues Todo …" aria-label="Neues Todo"><button class="btn" type="submit">Hinzufügen</button></div></form><h3><label for="noteText">Notizen</label></h3><textarea id="noteText" rows="4" maxlength="5000" placeholder="Notizen zu diesem Agenten …">'+esc(noteOf(id).text)+'</textarea><p class="hint">Wird automatisch auf diesem Mac gespeichert.</p></section>';
+  return `<section class="agentNotes">
+    <h3>${t('Todos')} <span class="todoCount" id="todoCount"></span></h3>
+    <ul class="todoList" id="todoList"></ul>
+    <form id="todoForm"><div class="nameEdit">
+      <input id="todoInput" maxlength="200" autocomplete="off" placeholder="${t('Neues Todo …')}" aria-label="${t('Neues Todo')}">
+      <button class="btn" type="submit">${t('Hinzufügen')}</button>
+    </div></form>
+    <h3><label for="noteText">${t('Notizen')}</label></h3>
+    <textarea id="noteText" rows="4" maxlength="5000" placeholder="${t('Notizen zu diesem Agenten …')}">${esc(noteOf(id).text)}</textarea>
+    <p class="hint">${t('Wird automatisch auf diesem Mac gespeichert.')}</p>
+  </section>`;
 }
 function setupNotes(id){
   const list=$('#todoList');if(!list)return;
   const draw=focusIndex=>{
     const n=noteOf(id),done=n.todos.filter(t=>t.done).length;
-    $('#todoCount').textContent=n.todos.length?done+'/'+n.todos.length+' erledigt':'';
-    list.innerHTML=n.todos.length?n.todos.map((t,i)=>'<li class="todoItem'+(t.done?' done':'')+'"><label><input type="checkbox" data-todo="'+i+'"'+(t.done?' checked':'')+'><span>'+esc(t.t)+'</span></label><button type="button" class="todoDel" data-todo-del="'+i+'" aria-label="'+esc('Todo löschen: '+t.t)+'" title="Löschen">×</button></li>').join(''):'<li class="todoEmpty hint">Noch keine Todos.</li>';
+    $('#todoCount').textContent=n.todos.length?t('{done}/{count} erledigt',{done,count:n.todos.length}):'';
+    list.innerHTML=n.todos.length?n.todos.map((item,i)=>'<li class="todoItem'+(item.done?' done':'')+'"><label><input type="checkbox" data-todo="'+i+'"'+(item.done?' checked':'')+'><span>'+esc(item.t)+'</span></label><button type="button" class="todoDel" data-todo-del="'+i+'" aria-label="'+esc(t('Todo löschen: {name}',{name:item.t}))+`" title="${t('Löschen')}">×</button></li>`).join(''):`<li class="todoEmpty hint">${t('Noch keine Todos.')}</li>`;
     if(focusIndex!==undefined)list.querySelector('[data-todo="'+focusIndex+'"]')?.focus();
   };
   const change=(fn,focusIndex)=>{const n=noteOf(id);fn(n);saveNote(id,n);draw(focusIndex);render()};
   list.onchange=e=>{const i=Number(e.target.dataset.todo);if(Number.isInteger(i))change(n=>{if(n.todos[i])n.todos[i].done=e.target.checked},i)};
-  list.onclick=e=>{const b=e.target.closest('[data-todo-del]');if(!b)return;change(n=>n.todos.splice(Number(b.dataset.todoDel),1));$('#todoInput').focus();announce('Todo gelöscht.')};
-  $('#todoForm').onsubmit=e=>{e.preventDefault();const input=$('#todoInput'),t=input.value.trim();if(!t){input.focus();return}change(n=>n.todos.push({t,done:false}));input.value='';input.focus();announce('Todo hinzugefügt.')};
+  list.onclick=e=>{const b=e.target.closest('[data-todo-del]');if(!b)return;change(n=>n.todos.splice(Number(b.dataset.todoDel),1));$('#todoInput').focus();announce(t('Todo gelöscht.'))};
+  $('#todoForm').onsubmit=e=>{e.preventDefault();const input=$('#todoInput'),value=input.value.trim();if(!value){input.focus();return}change(n=>n.todos.push({t:value,done:false}));input.value='';input.focus();announce(t('Todo hinzugefügt.'))};
   const text=$('#noteText');
   text.oninput=()=>{const n=noteOf(id);n.text=text.value;saveNote(id,n)};
   text.onchange=()=>render();
@@ -166,7 +201,7 @@ function renderSound(){
  const button=$('#statusSound');
  button.innerHTML=icon(prefs.statusSound?'sound':'muted');
  button.setAttribute('aria-pressed',String(prefs.statusSound));
- button.title=prefs.statusSound?'Statustöne ausschalten':'Statustöne einschalten';
+ button.title=prefs.statusSound?t('Statustöne ausschalten'):t('Statustöne einschalten');
 }
 function contextPressure(tokens,limit){
   return Number.isFinite(tokens) && tokens>=0 && Number.isFinite(limit) && limit>0
@@ -193,10 +228,21 @@ function applyWindowInput(agent){
 demo.forEach((a,i)=>{a.contextTokens=contextSeeds[i];a.contextLimit=200000;decorate(a)});
 demo[0].helpers=[{id:'demo-h0',name:'Unteragent · Tests',status:'work'},{id:'demo-h1',name:'Unteragent · Suche',status:'rest'}];
 demo[demo.length-1].helpers=[{id:'demo-h2',name:'Unteragent · Prüfung',status:'work'}];
-const nameOf = a => prefs.aliases[a.id] || a.name;
+function originalName(a){
+  if(a.id.startsWith('demo-h'))return t(a.name);
+  if(a.hasTitle===false&&a.name.startsWith('Unteragent · '))return t('Unteragent')+a.name.slice('Unteragent'.length);
+  return a.name;
+}
+const nameOf = a => prefs.aliases[a.id] || originalName(a);
+function roleOf(a){
+ const suffix=' · Fenster';
+ return a.estimated&&a.role?.endsWith(suffix)
+   ? t('{app} · Fenster',{app:a.role.slice(0,-suffix.length)})
+   : t(a.role);
+}
 // Unteragenten sitzen nicht selbst im Raum, sondern hängen als Helfer an ihrem Hauptagenten.
 const isSub = a => Boolean(a?.parentId) || /Unteragent$/.test(a?.role||'');
-const helperCount = n => n+(n===1?' Unteragent':' Unteragenten');
+const helperCount = n => t(n===1?'{count} Unteragent':'{count} Unteragenten',{count:n});
 const helperKey = a => (a?.helpers||[]).map(h=>h.id+':'+h.status).join('|');
 let appearances=Art().appearances;
 let catLooks=Art().catAppearances||[];
@@ -288,12 +334,12 @@ function saveCompletions(){
 }
 function markFinished(a){
   waitingCompletions.set(a.id,{
-    id:a.id, index:a.index, name:a.name, role:a.role, provider:a.provider, sourceKey:a.sourceKey,
+    id:a.id, index:a.index, name:a.name, hasTitle:a.hasTitle, role:a.role, estimated:a.estimated, provider:a.provider, sourceKey:a.sourceKey,
     status:'rest', task:'Hat die letzte Aufgabe abgeschlossen.', markedAt:Date.now()
   });
   saveCompletions();
   pushEvent({...a,status:'done'},'hat die Aufgabe abgeschlossen.');
-  announce(nameOf(a)+' ist fertig.');
+  announce(t('{name} ist fertig.',{name:nameOf(a)}));
 }
 // Agenten ohne Aktivität seit prefs.listDays Tagen verschwinden ganz (Szene, Liste, Sichtbarkeit).
 function lastActive(a){const t=Date.parse(a.updatedAt);return Number.isFinite(t)?t:(Number.isFinite(a.markedAt)?a.markedAt:Date.now())}
@@ -308,8 +354,8 @@ const inView = a => provider==='split' || a.provider===provider;
 const displayStatus = a => waitingCompletions.has(a.id) && a.status!=='input' ? 'done' : a.status;
 const inScene = a => displayStatus(a)!=='open'; // nur Figuren, die in der Szene sitzen
 function hiddenReason(a){
-  if(prefs.hidden[a.id]) return 'Manuell ausgeblendet';
-  if(displayStatus(a)==='rest' && prefs.idleMinutes && Date.now()-(idleSince.get(a.id)??Date.now()) >= prefs.idleMinutes*60000) return 'Längere Pause';
+  if(prefs.hidden[a.id]) return t('Manuell ausgeblendet');
+  if(displayStatus(a)==='rest' && prefs.idleMinutes && Date.now()-(idleSince.get(a.id)??Date.now()) >= prefs.idleMinutes*60000) return t('Längere Pause');
   return '';
 }
 // Ausgeblendete Agenten wieder zeigen: manuelles Ausblenden aufheben, Pausen-Uhr neu starten.
@@ -319,7 +365,7 @@ function showAgent(id){
   if(idleSince.has(id))idleSince.set(id,Date.now());
   savePrefs();
   render();
-  announce((a?nameOf(a):'Agent')+' wieder eingeblendet.');
+  announce(t('{name} wieder eingeblendet.',{name:a?nameOf(a):t('Agent')}));
 }
 // Sitzung in Claude bzw. Codex öffnen. Die URL baut die native App (op 'open-session'), hier nur Quelle + UUID.
 function openTarget(a){
@@ -333,20 +379,21 @@ function openTarget(a){
   return null;
 }
 function openButton(a,cls,text){
-  const t=openTarget(a);
-  if(!t)return '';
-  const label='In '+t.app+' öffnen';
+  const target=openTarget(a);
+  if(!target)return '';
+  const label=t('In {app} öffnen',{app:target.app});
   return '<button type="button" class="'+cls+'" data-open-agent="'+esc(a.id)+'" aria-label="'+esc(nameOf(a)+' – '+label)+'" title="'+esc(label)+'">'+icon('open')+(text?esc(label):'')+'</button>';
 }
 async function openSession(id){
   const a=teamAgents().find(agent=>agent.id===id)||data.find(agent=>agent.id===id);
-  const t=openTarget(a);
-  if(!t)return;
+  const target=openTarget(a);
+  if(!target)return;
   try{
-    const r=await bridge.postMessage({op:'open-session',source:t.source,target:t.target});
+    const r=await bridge.postMessage({op:'open-session',source:target.source,target:target.target});
     if(r?.ok&&dialog.open&&selectedId===id)dialog.close();
-    announce(!r?.ok?t.app+' konnte nicht geöffnet werden.':r.exact?nameOf(a)+' wird in '+t.app+' geöffnet.':t.app+' geöffnet. Die Sitzung selbst wurde nicht gefunden.');
-  }catch{announce('Diese Pixelwarte-Version kann Sitzungen noch nicht öffnen.')}
+    const values={app:target.app,name:nameOf(a)};
+    announce(t(!r?.ok?'{app} konnte nicht geöffnet werden.':r.exact?'{name} wird in {app} geöffnet.':'{app} geöffnet. Die Sitzung selbst wurde nicht gefunden.',values));
+  }catch{announce(t('Diese Pixelwarte-Version kann Sitzungen noch nicht öffnen.'))}
 }
 const teamLimit=10;
 const sharedLimit=5;
@@ -410,26 +457,38 @@ function saveSeats(){
 }
 const active=()=>visibleTeam().filter(inView);
 
-function pushEvent(a,message,at=Date.now()){events.unshift({at,id:a.id,name:nameOf(a),provider:a.provider,status:a.status,message});events.length=Math.min(events.length,80)}
+function pushEvent(a,message,at=Date.now(),details){
+ const alias=prefs.aliases[a.id];
+ events.unshift({at,id:a.id,name:alias||a.name,hasTitle:alias?true:a.hasTitle,provider:a.provider,status:a.status,message,details});
+ events.length=Math.min(events.length,80);
+}
 function seedHistory(){events=[];pushEvent(demo[0],'arbeitet am Frontend.',Date.now()-101000);pushEvent(demo[3],'macht eine Pause.',Date.now()-54000);pushEvent(demo[2],'braucht deine Eingabe.',Date.now()-17000)}
 seedHistory();
 function announce(s){$('#announce').textContent=s}
-function badge(status,estimated=false){return '<span class="badge '+status+'"><i class="statusDot '+status+'"></i>'+labels[status]+(estimated&&status!=='open'?' ~':'')+'</span>'}
-const dismissFinishLabel=a=>nameOf(a)+', Fertigmeldung ausblenden';
+function badge(status,estimated=false){return '<span class="badge '+status+'"><i class="statusDot '+status+'"></i>'+t(labels[status])+(estimated&&status!=='open'?' ~':'')+'</span>'}
+const dismissFinishLabel=a=>t('{name}, Fertigmeldung ausblenden',{name:nameOf(a)});
 function member(a){
  const finished=waitingCompletions.has(a.id);
  const status=finished&&a.status==='rest'?'':badge(a.status,a.estimated&&a.inputConfirmed!==true);
  const completion=finished?'<button type="button" class="finishedTag" data-dismiss-finish="'+esc(a.id)+
-   '" aria-label="'+esc(dismissFinishLabel(a))+'" title="Fertigmeldung ausblenden">✓ Fertig</button>':'';
- return '<div class="agentEntry'+(a.status==='rest'&&!finished?' restingAgent':'')+'"><button type="button" data-id="'+esc(a.id)+'" class="agentRow"><span class="portrait"><canvas data-avatar="'+figureIndex(a)+'" data-age="'+(a.ageStage??'')+'" width="32" height="32"></canvas></span><span class="agentText"><strong>'+esc(nameOf(a))+'</strong><small>'+esc(a.role)+(a.helpers?.length?' · <span class="helperNote">+'+esc(helperCount(a.helpers.length))+'</span>':'')+noteBadge(a.id)+'</small></span>'+status+'</button>'+completion+openButton(a,'openAgent',false)+'</div>';
+   '" aria-label="'+esc(dismissFinishLabel(a))+`" title="${t('Fertigmeldung ausblenden')}">✓ ${t('Fertig')}</button>`:'';
+ return '<div class="agentEntry'+(a.status==='rest'&&!finished?' restingAgent':'')+'"><button type="button" data-id="'+esc(a.id)+'" class="agentRow"><span class="portrait"><canvas data-avatar="'+figureIndex(a)+'" data-age="'+(a.ageStage??'')+'" width="32" height="32"></canvas></span><span class="agentText"><strong>'+esc(nameOf(a))+'</strong><small>'+esc(roleOf(a))+(a.helpers?.length?' · <span class="helperNote">+'+esc(helperCount(a.helpers.length))+'</span>':'')+noteBadge(a.id)+'</small></span>'+status+'</button>'+completion+openButton(a,'openAgent',false)+'</div>';
 }
 // Ausgeblendete Agenten bleiben unten in der Liste, grau, mit Knopf zum Einblenden.
 function hiddenMember(a){
- const reason=prefs.hidden[a.id]?'Ausgeblendet':'Längere Pause · ausgeblendet';
- return '<div class="agentEntry hiddenAgent"><button type="button" data-id="'+esc(a.id)+'" class="agentRow" title="Ausgeblendet · Details öffnen"><span class="portrait"><canvas data-avatar="'+figureIndex(a)+'" data-age="'+(a.ageStage??'')+'" width="32" height="32"></canvas></span><span class="agentText"><strong>'+esc(nameOf(a))+'</strong><small>'+esc(a.role)+' · '+esc(reason)+noteBadge(a.id)+'</small></span></button><button type="button" class="showAgent" data-show-agent="'+esc(a.id)+'" aria-label="'+esc(nameOf(a)+' einblenden')+'" title="Wieder in der Szene zeigen">Einblenden</button></div>';
+ const reason=prefs.hidden[a.id]?t('Ausgeblendet'):t('Längere Pause · ausgeblendet');
+ return '<div class="agentEntry hiddenAgent"><button type="button" data-id="'+esc(a.id)+`" class="agentRow" title="${t('Ausgeblendet · Details öffnen')}"><span class="portrait"><canvas data-avatar="`+figureIndex(a)+'" data-age="'+(a.ageStage??'')+'" width="32" height="32"></canvas></span><span class="agentText"><strong>'+esc(nameOf(a))+'</strong><small>'+esc(roleOf(a))+' · '+esc(reason)+noteBadge(a.id)+'</small></span></button><button type="button" class="showAgent" data-show-agent="'+esc(a.id)+'" aria-label="'+esc(t('{name} einblenden',{name:nameOf(a)}))+`" title="${t('Wieder in der Szene zeigen')}">${t('Einblenden')}</button></div>`;
 }
 function portraits(root){all('[data-avatar]',root).forEach(c=>Art().avatar(c,Number(c.dataset.avatar),c.dataset.age===''?null:Number(c.dataset.age),theme,figureStyle))}
-function eventsHTML(rows){return rows.length?rows.map(e=>'<div class="event"><time>'+new Date(e.at).toLocaleTimeString('de-CH',{hour:'2-digit',minute:'2-digit'})+'</time><i class="statusDot '+e.status+'"></i><p><b>'+esc(prefs.aliases[e.id]||e.name)+'</b> '+esc(e.message)+'</p><span class="providerTag">'+providers[e.provider]+'</span></div>').join(''):'<p class="empty">Hier erscheinen die nächsten Statuswechsel.</p>'}
+function eventsHTML(rows){
+ if(!rows.length)return `<p class="empty">${t('Hier erscheinen die nächsten Statuswechsel.')}</p>`;
+ return rows.map(event=>{
+  const time=new Date(event.at).toLocaleTimeString(PixelLocale.locale,{hour:'2-digit',minute:'2-digit'});
+  const values=event.details?{age:t(ageNames[event.details.ageStage])}:undefined;
+  return `<div class="event"><time>${time}</time><i class="statusDot ${event.status}"></i>
+    <p><b>${esc(nameOf(event))}</b> ${esc(t(event.message,values))}</p><span class="providerTag">${providers[event.provider]}</span></div>`;
+ }).join('');
+}
 // Nur neu schreiben, wenn sich der Inhalt geändert hat (spart Layout und verhindert Aufblitzen der Scrollbalken).
 function setHTML(el,html){
  if(!el||el._html===html)return false;
@@ -439,16 +498,16 @@ function setHTML(el,html){
 function setText(el,value){const text=String(value);if(el.textContent!==text)el.textContent=text}
 function renderFeed(){const filtered=events.filter(inView);setHTML($('#feed'),eventsHTML(filtered.slice(0,3)))}
 function paintThumbnails(){all('#cards .themeCard').forEach(b=>Art().thumbnail($('canvas',b),b.dataset.theme,figureStyle))}
-function renderCards(){const cards=$('#cards');cards.classList.toggle('six',Object.keys(themes).length>5);renderDesign();cards.innerHTML=Object.entries(themes).map(([key,title])=>'<button data-theme="'+key+'" aria-pressed="'+(key===theme)+'" class="themeCard '+(key===theme?'chosen':'')+'"><div class="thumb"><canvas width="480" height="165"></canvas></div><div class="cardCaption">'+icon(key)+esc(title)+(key===theme?'<span class="check">'+icon('check')+'</span>':'')+'</div></button>').join('');paintThumbnails()}
+function renderCards(){const cards=$('#cards');cards.classList.toggle('six',Object.keys(themes).length>5);renderDesign();cards.innerHTML=Object.entries(themes).map(([key,title])=>'<button data-theme="'+key+'" aria-pressed="'+(key===theme)+'" class="themeCard '+(key===theme?'chosen':'')+'"><div class="thumb"><canvas width="480" height="165"></canvas></div><div class="cardCaption">'+icon(key)+'<span class="cardName">'+esc(t(title))+'</span>'+(key===theme?'<span class="check">'+icon('check')+'</span>':'')+'</div></button>').join('');paintThumbnails()}
 function connectionMode(){
- if(source==='demo')return 'Demo läuft';
- if(connectionError)return 'Abruf fehlgeschlagen';
- if(!enabledSources().length)return 'Alle Quellen deaktiviert';
+ if(source==='demo')return t('Demo läuft');
+ if(connectionError)return t('Abruf fehlgeschlagen');
+ if(!enabledSources().length)return t('Alle Quellen deaktiviert');
  const windows=data.some(a=>a.estimated);
  const sessions=data.some(a=>!a.estimated);
- if(sessions)return windows?'Sitzungen + Fenster':'Live · Sitzungen';
- if(windows)return 'Fenster · geschätzt';
- return Object.values(sourceDetails).some(info=>info.available||info.configured)?'Wartet auf Sitzungen':'Keine Quelle verbunden';
+ if(sessions)return windows?t('Sitzungen + Fenster'):t('Live · Sitzungen');
+ if(windows)return t('Fenster · geschätzt');
+ return Object.values(sourceDetails).some(info=>info.available||info.configured)?t('Wartet auf Sitzungen'):t('Keine Quelle verbunden');
 }
 function render(){
  const shared=provider==='split';
@@ -462,11 +521,15 @@ function render(){
  const roster=[...rows,...eligible.filter(a=>inView(a)&&!drawn.has(a.id)&&waitingCompletions.has(a.id))];
  if(theme!=='cats')assignAppearances(roster);
  if(petKind()==='fish')assignFish(roster);
- const agentCount=visible.length+(visible.length===1?' Agent':' Agenten');
- setText($('#summary'),shared?agentCount+' im gemeinsamen Büro':agentCount+' in '+rooms+' '+(rooms===1?'Arbeitsbereich':'Arbeitsbereichen'));
+ const count=visible.length;
+ const workspaces=t(rooms===1?'{count} Arbeitsbereich':'{count} Arbeitsbereichen',{count:rooms});
+ const summary=shared
+   ? t(count===1?'{count} Agent im gemeinsamen Büro':'{count} Agenten im gemeinsamen Büro',{count})
+   : t(count===1?'{count} Agent in {rooms}':'{count} Agenten in {rooms}',{count,rooms:workspaces});
+ setText($('#summary'),summary);
  setText($('#modeText'),connectionMode());
  $('.mode i').style.background=source==='demo'?'var(--purple)':connectionError?'var(--amber)':'var(--lime)';
- setText($('#noticeText'),inputs.length?inputs.length+(inputs.length===1?' Rückfrage':' Rückfragen'):'Keine Rückfragen');
+ setText($('#noticeText'),inputs.length?t(inputs.length===1?'{count} Rückfrage':'{count} Rückfragen',{count:inputs.length}):t('Keine Rückfragen'));
  $('#notice').classList.toggle('none',!inputs.length);
  all('.provider').forEach(b=>{
    const view=b.dataset.provider,selected=view===provider;
@@ -479,7 +542,7 @@ function render(){
  });
  $('#layout').classList.toggle('shared',shared);
  if($('#officeTeams').hidden===shared)$('#officeTeams').hidden=!shared;
- setText($('#sceneTitle'),themes[theme]);
+ setText($('#sceneTitle'),t(themes[theme]));
  setText($('#rosterCount'),String(roster.length).padStart(2,'0'));
  const list=$('#agentList');
  const hiddenAgents=team.filter(a=>inView(a)&&!isSub(a)&&hiddenReason(a));
@@ -488,9 +551,9 @@ function render(){
    const hiddenRows=hiddenAgents.filter(a=>a.provider===room).map(hiddenMember).join('');
    if(agents.length)return agents.map(member).join('')+hiddenRows;
    const info=providerInfo[room];
-   const empty=source==='local'&&info?.available===false ? info.message
-     : data.some(a=>a.provider===room)?'Alle Figuren in diesem Arbeitsbereich sind ausgeblendet.'
-     :'Keine laufende Sitzung in diesem Arbeitsbereich.';
+   const empty=source==='local'&&info?.available===false ? (info.messages?.map(sourceMessage).join(' · ') || sourceMessage(info.message))
+     : data.some(a=>a.provider===room)?t('Alle Figuren in diesem Arbeitsbereich sind ausgeblendet.')
+     :t('Keine laufende Sitzung in diesem Arbeitsbereich.');
    return '<p class="empty">'+esc(empty)+'</p>'+hiddenRows;
  };
  const rosterHTML=shared?'<div class="rosterTeams">'+Object.entries(providers).map(([room,title])=>
@@ -504,11 +567,10 @@ function render(){
      return state==='done'?finished:a.status===state&&(state!=='rest'||!finished);
    }).length;
    if(!count&&(state==='done'||state==='open'))return '';
-   return '<span class="legend"><i class="statusDot '+state+'"></i>'+count+' '+(state==='input'&&count===1?'Rückfrage':label)+'</span>';
+   return '<span class="legend"><i class="statusDot '+state+'"></i>'+(state==='input'?t(count===1?'{count} Rückfrage':'{count} Rückfragen',{count}):count+' '+t(label))+'</span>';
  }).join(''));
- const sceneLabel=shared
-   ? themes[theme]+' mit Codex links und Claude rechts, je fünf Plätze'
-   : themes[theme]+' mit zehn Plätzen für '+providers[provider];
+ const sceneLabel=t(shared?'{theme} mit Codex links und Claude rechts, je fünf Plätze':'{theme} mit zehn Plätzen für {provider}',
+   {theme:t(themes[theme]),provider:providers[provider]});
  if(scene.getAttribute('aria-label')!==sceneLabel)scene.setAttribute('aria-label',sceneLabel);
  lastPaint='';
  paint(rows);
@@ -523,7 +585,7 @@ function paint(rows=active()){
    dim:a.status==='rest'&&!waitingCompletions.has(a.id)
  }));
  // Ein neuer Abruf allein erfordert im Standbild kein neues Canvas-Bild.
- const sceneKey=paused ? JSON.stringify([design,theme,provider,window.PixelStretch?.get(),atmo?.settings,
+ const sceneKey=paused ? JSON.stringify([PixelLocale.language,design,theme,provider,window.PixelStretch?.get(),atmo?.settings,
    selectedId,figuresToDraw,rows.map(a=>[nameOf(a),a.status,waitingCompletions.has(a.id)])]) : '';
  if(paused&&sceneKey===stillSceneKey)return;
  positions=Art().draw(scene,theme,figuresToDraw,elapsed,selectedId,provider==='split',figureStyle);
@@ -553,7 +615,6 @@ function paint(rows=active()){
      const mark=document.createElement('button');
      mark.type='button';
      mark.className='finishMark';
-     mark.title='Fertigmeldung ausblenden';
      mark.setAttribute('data-dismiss-finish',p.id);
      const symbol=document.createElement('span');
      symbol.textContent='✓';
@@ -571,9 +632,11 @@ function paint(rows=active()){
    figure.style.left=p.x*100+'%';
    figure.style.top=p.y*100+'%';
    b.firstChild.textContent=nameOf(agent);
-   const state=finish&&agent.status!=='rest'?labels[agent.status]+', Fertig':labels[displayStatus(agent)];
-   b.setAttribute('aria-label',nameOf(agent)+', '+state+(agent.helpers?.length?', mit '+helperCount(agent.helpers.length):'')+', Details öffnen');
+   const state=finish&&agent.status!=='rest'?t(labels[agent.status])+', '+t('Fertig'):t(labels[displayStatus(agent)]);
+   b.setAttribute('aria-label',t(agent.helpers?.length?'{name}, {state}, mit {helpers}, Details öffnen':'{name}, {state}, Details öffnen',
+     {name:nameOf(agent),state,helpers:helperCount(agent.helpers?.length||0)}));
    mark.hidden=!finish;
+   mark.title=t('Fertigmeldung ausblenden');
    mark.className=celebrating?'finishMark celebrate':'finishMark';
    mark.setAttribute('aria-label',dismissFinishLabel(agent));
  });
@@ -601,7 +664,8 @@ document.addEventListener('visibilitychange',startFrames);
 function renderPause(){
  const b=$('#pause');
  b.innerHTML=icon(paused?'play':'pause');
- b.title=paused?'Animation fortsetzen':'Animation anhalten · nur Statuswechsel anzeigen';
+ b.title=paused?t('Animation fortsetzen'):t('Animation anhalten · nur Statuswechsel anzeigen');
+ b.setAttribute('aria-label',b.title);
  b.setAttribute('aria-pressed',String(paused));
  document.body.classList.toggle('animationPaused',paused);
 }
@@ -615,10 +679,10 @@ $('.providers').onkeydown=e=>{
  setProvider(views[index]);
  $('.provider.selected').focus();
 };
-$('#cards').onclick=e=>{const b=e.target.closest('.themeCard');if(!b)return;theme=b.dataset.theme;try{localStorage.setItem('pixelwarte.theme',theme)}catch{}renderCards();render();portraits($('#agentList'));$('#cards [data-theme="'+theme+'"]').focus();announce('Pixelwelt '+themes[theme])};
+$('#cards').onclick=e=>{const b=e.target.closest('.themeCard');if(!b)return;theme=b.dataset.theme;try{localStorage.setItem('pixelwarte.theme',theme)}catch{}renderCards();render();portraits($('#agentList'));$('#cards [data-theme="'+theme+'"]').focus();announce(t('Pixelwelt {theme}',{theme:t(themes[theme])}))};
 function renderDesign(){
  const box=$('#designSwitch');if(!box)return;
- box.innerHTML=Object.entries(designs).map(([key,title])=>'<button type="button" role="radio" data-design="'+key+'" aria-checked="'+(key===design)+'" class="designBtn'+(key===design?' chosen':'')+'"'+(!designArt[key]()?' disabled':'')+'>'+esc(title)+'</button>').join('');
+ box.innerHTML=Object.entries(designs).map(([key,title])=>'<button type="button" role="radio" data-design="'+key+'" aria-checked="'+(key===design)+'" class="designBtn'+(key===design?' chosen':'')+'"'+(!designArt[key]()?' disabled':'')+'>'+esc(t(title))+'</button>').join('');
 }
 function setDesign(next){
  if(!Object.hasOwn(designs,next)||next===design||!designArt[next]())return;
@@ -635,7 +699,7 @@ function setDesign(next){
  lastPaint='';renderCards();render();portraits($('#agentList'));
  if(dialog.open&&selectedId)detail(selectedId);
  $('#designSwitch [data-design="'+design+'"]')?.focus();
- announce('Design '+designs[design]+', Pixelwelt '+themes[theme]);
+ announce(t('Design {design}, Pixelwelt {theme}',{design:t(designs[design]),theme:t(themes[theme])}));
 }
 $('#designSwitch').onclick=e=>{const b=e.target.closest('[data-design]');if(b)setDesign(b.dataset.design)};
 // Tageszeit und Wetter (atmo.js) gelten für alle Designs. Leer = so, wie die Welt gezeichnet ist.
@@ -667,7 +731,7 @@ function renderAtmo(){
  for(const [id,list,key] of [['#timeSelect',timeOptions,'time'],['#weatherSelect',atmo?.WEATHERS,'weather']]){
    const select=$(id);if(!select)continue;
    select.disabled=!atmo;
-   select.innerHTML='<option value="">Original</option>'+Object.entries(list||{}).map(([value,label])=>'<option value="'+value+'">'+esc(label)+'</option>').join('');
+   select.innerHTML=`<option value="">${t('Original')}</option>`+Object.entries(list||{}).map(([value,label])=>'<option value="'+value+'">'+esc(t(label))+'</option>').join('');
    select.value=Object.hasOwn(list||{},atmoPrefs[key])?atmoPrefs[key]:'';
  }
 }
@@ -675,12 +739,12 @@ function setAtmo(key,value){
  atmoPrefs={...atmoPrefs,[key]:value};
  try{localStorage.setItem('pixelwarte.atmo',JSON.stringify(atmoPrefs))}catch{}
  refreshAtmo();
- announce((key==='time'?'Tageszeit ':'Wetter ')+((key==='time'?timeOptions:atmo?.WEATHERS)?.[value]||'wie gezeichnet'));
+ const setting=(key==='time'?timeOptions:atmo?.WEATHERS)?.[value]||'wie gezeichnet';
+ announce(t(key==='time'?'Tageszeit: {setting}':'Wetter: {setting}',{setting:t(setting)}));
 }
 $('#timeSelect').onchange=e=>setAtmo('time',e.target.value);
 $('#weatherSelect').onchange=e=>setAtmo('weather',e.target.value);
 applyAtmo();
-renderAtmo();
 document.addEventListener('visibilitychange',syncAutoTime);
 window.addEventListener('focus',syncAutoTime);
 $('#pause').onclick=()=>{
@@ -700,7 +764,7 @@ $('#statusSound').onclick=()=>{
  if(!prefs.statusSound&&bridge)void bridge.postMessage({op:'status-tone-stop'}).catch(()=>{});
  savePrefs();
  renderSound();
- announce(prefs.statusSound?'Statustöne eingeschaltet.':'Statustöne ausgeschaltet.');
+ announce(prefs.statusSound?t('Statustöne eingeschaltet.'):t('Statustöne ausgeschaltet.'));
 };
 // Vollbild innerhalb des bestehenden Fensters, wie bei Krono Fensterplatz.
 // Der Szenenknopf verändert weder das macOS-Fenster noch den Browser-Vollbildmodus.
@@ -731,12 +795,18 @@ function fitExpanded(){
  const w=Math.floor(Math.max(120,Math.min(availW,(availH-borderY)*W0/H0+borderX)));
  panel.style.setProperty('--stageW',w+'px');
 }
+function renderExpandButton(){
+ const b=$('#expand');
+ b.title=t(expanded?'Szenenansicht verkleinern (Esc)':'Szene im Fenster vergrößern');
+ b.setAttribute('aria-label',b.title);
+ b.setAttribute('aria-pressed',String(expanded));
+}
 function setExpanded(val){
  expanded=val;$('#scenePanel').classList.toggle('expanded',val);
  document.body.classList.toggle('sceneExpanded',val);
  all('.topbar, .headline, .providers, .themes, .roster, .activity').forEach(el=>el.inert=val);
- const b=$('#expand');b.title=val?'Szenenansicht verkleinern (Esc)':'Szene im Fenster vergrößern';b.setAttribute('aria-label',b.title);b.setAttribute('aria-pressed',String(val));
- if(!dialog.open)b.focus({preventScroll:true});
+ renderExpandButton();
+ if(!dialog.open)$('#expand').focus({preventScroll:true});
  fitExpanded();requestAnimationFrame(fitExpanded);
  lastPaint='';
 }
@@ -755,10 +825,9 @@ function setupAppearancePicker(agent,reopen,scroll){
  const kind=petKind(),cats=kind==='cats',fish=kind==='fish';
  const list=()=>cats?catLooks:fish?fishLooks:appearances;
  const current=()=>cats?manualCat(agent.id):fish?manualFish(agent.id):manualLook(agent.id);
- const noun=cats?'Katze':fish?'Fisch':'Figur';
  const update=()=>{
    const manual=current();
-   $('#appearanceName').textContent=manual===undefined?'Automatisch':list()[manual].name;
+   $('#appearanceName').textContent=manual===undefined?t('Automatisch'):t(list()[manual].name);
    automatic.setAttribute('aria-pressed',String(manual===undefined));
    for(const button of all('[data-appearance]',grid)){
      button.setAttribute('aria-pressed',String(Number(button.dataset.appearance)===manual));
@@ -772,12 +841,16 @@ function setupAppearancePicker(agent,reopen,scroll){
    render();
    refreshContext(agent);
    update();
-   announce(index===undefined?noun+' wird automatisch ausgewählt.':noun+' '+list()[index].name+' ausgewählt.');
+   announce(index===undefined?t('Aussehen wird automatisch ausgewählt.'):t('{name} ausgewählt.',{name:t(list()[index].name)}));
  }
  const populate=()=>{
    if(!picker.open||grid.children.length)return;
-   grid.innerHTML=list().map(({name,description},index)=>
-     '<button type="button" data-appearance="'+index+'" class="appearanceChoice" title="'+esc(description)+'" aria-label="'+esc(name+' · '+description)+'"><canvas width="26" height="26" data-avatar="'+index+'" data-age="" aria-hidden="true"></canvas><span>'+esc(name)+'</span></button>').join('');
+   grid.innerHTML=list().map(({name,description},index)=>{
+     const title=t(name), hint=t(description);
+     return `<button type="button" data-appearance="${index}" class="appearanceChoice" title="${esc(hint)}" aria-label="${esc(title+' · '+hint)}">
+       <canvas width="26" height="26" data-avatar="${index}" data-age="" aria-hidden="true"></canvas><span>${esc(title)}</span>
+     </button>`;
+   }).join('');
    for(const button of all('[data-appearance]',grid))button.onclick=()=>choose(Number(button.dataset.appearance));
    portraits(grid);
    update();
@@ -792,21 +865,21 @@ function detail(id,a=teamAgents().find(agent=>agent.id===id)){
  const reopen=selectedId===id&&$('#appearancePicker')?.open===true;
  const scroll=reopen?$('#appearanceGrid').scrollTop:0;
  selectedId=id;let q='';
- if(a.status==='input'){q='<div class="question"><p>'+esc(a.question||'Diese Sitzung wartet auf deine Eingabe.')+'</p></div>'+(source==='demo'?'<form id="replyForm"><label for="reply">Deine Demo-Antwort</label><textarea id="reply" rows="2" maxlength="500" placeholder="Antwort eingeben …" required></textarea><button class="btn primary" type="submit">Antwort übernehmen</button></form>':'<p>Antworten und Freigaben erfolgen in der ursprünglichen Sitzung.</p>')}
- openDialog(providers[a.provider]+' / AGENT','<div class="dialogAgent"><span class="portrait"><canvas data-avatar="'+figureIndex(a)+'" data-age="'+(a.ageStage??'')+'" width="32" height="32"></canvas></span><div><h2>'+esc(nameOf(a))+'</h2><p>'+esc(a.role)+'</p></div></div><div class="dialogLine">'+badge(a.status,a.estimated&&a.inputConfirmed!==true)+openButton(a,'btn primary openSession',true)+'</div><h3>Aktuelle Aufgabe</h3><p>'+esc(a.task||'Wartet auf die nächste Aufgabe.')+'</p>'+(a.estimated&&a.inputConfirmed!==true?'<p class="hint">Status aus dem sichtbaren Fenster geschätzt.</p>':'')+q
-  +(a.helpers?.length?'<h3>'+esc(helperCount(a.helpers.length))+'</h3><div class="helperList">'+a.helpers.map(h=>'<div class="helperRow"><span>'+esc(h.name)+'</span>'+badge(h.status)+'</div>').join('')+'</div>':'')+notesHTML(id));
+ if(a.status==='input'){q='<div class="question"><p>'+esc(t(a.question||'Diese Sitzung wartet auf deine Eingabe.'))+'</p></div>'+(source==='demo'?`<form id="replyForm"><label for="reply">${t('Deine Demo-Antwort')}</label><textarea id="reply" rows="2" maxlength="500" placeholder="${t('Antwort eingeben …')}" required></textarea><button class="btn primary" type="submit">${t('Antwort übernehmen')}</button></form>`:`<p>${t('Antworten und Freigaben erfolgen in der ursprünglichen Sitzung.')}</p>`)}
+ openDialog(providers[a.provider]+' / '+t('AGENT'),'<div class="dialogAgent"><span class="portrait"><canvas data-avatar="'+figureIndex(a)+'" data-age="'+(a.ageStage??'')+'" width="32" height="32"></canvas></span><div><h2>'+esc(nameOf(a))+'</h2><p>'+esc(roleOf(a))+'</p></div></div><div class="dialogLine">'+badge(a.status,a.estimated&&a.inputConfirmed!==true)+openButton(a,'btn primary openSession',true)+`</div><h3>${t('Aktuelle Aufgabe')}</h3><p>`+esc(t(a.task||'Wartet auf die nächste Aufgabe.'))+'</p>'+(a.estimated&&a.inputConfirmed!==true?`<p class="hint">${t('Status aus dem sichtbaren Fenster geschätzt.')}</p>`:'')+q
+  +(a.helpers?.length?'<h3>'+esc(helperCount(a.helpers.length))+'</h3><div class="helperList">'+a.helpers.map(h=>'<div class="helperRow"><span>'+esc(originalName(h))+'</span>'+badge(h.status)+'</div>').join('')+'</div>':'')+notesHTML(id));
  setupNotes(id);
 
- content.insertAdjacentHTML('beforeend','<div class="detailSetup"><h3>Kontext bis zur Komprimierung</h3><p id="contextLabel"></p><div id="contextMeter" class="contextMeter" aria-hidden="true"><i></i></div><p class="hint" id="contextHint"></p><form id="aliasForm"><label for="alias">Name der Figur</label><div class="nameEdit"><input id="alias" maxlength="32" autocomplete="off" placeholder="'+esc(a.name)+'" value="'+esc(prefs.aliases[a.id]||'')+'"><button class="btn" type="submit">Speichern</button></div></form><button id="toggleHidden" class="textBtn">'+(prefs.hidden[id]?'Wieder einblenden':'Figur ausblenden')+'</button></div>');
+ content.insertAdjacentHTML('beforeend',`<div class="detailSetup"><h3>${t('Kontext bis zur Komprimierung')}</h3><p id="contextLabel"></p><div id="contextMeter" class="contextMeter" aria-hidden="true"><i></i></div><p class="hint" id="contextHint"></p><form id="aliasForm"><label for="alias">${t('Name der Figur')}</label><div class="nameEdit"><input id="alias" maxlength="32" autocomplete="off" placeholder="`+esc(originalName(a))+'" value="'+esc(prefs.aliases[a.id]||'')+`"><button class="btn" type="submit">${t('Speichern')}</button></div></form><button id="toggleHidden" class="textBtn">`+(prefs.hidden[id]?t('Wieder einblenden'):t('Figur ausblenden'))+'</button></div>');
  if(theme!=='cats'||catLooks.length){
    const kind=petKind(),cats=kind==='cats',fish=kind==='fish';
-   content.insertAdjacentHTML('beforeend','<details class="appearancePicker" id="appearancePicker"><summary>'+(cats?'Katze':fish?'Fisch':'Figur')+' auswählen <span id="appearanceName"></span></summary><button type="button" class="btn" id="automaticAppearance">Automatisch</button><div class="appearanceGrid" id="appearanceGrid" aria-label="'+(cats?'Katzenarten':fish?'Fischarten':'Figurenvorlagen')+'"></div></details>');
+   content.insertAdjacentHTML('beforeend','<details class="appearancePicker" id="appearancePicker"><summary>'+t(cats?'Katze auswählen':fish?'Fisch auswählen':'Figur auswählen')+` <span id="appearanceName"></span></summary><button type="button" class="btn" id="automaticAppearance">${t('Automatisch')}</button><div class="appearanceGrid" id="appearanceGrid" aria-label="` +t(cats?'Katzenarten':fish?'Fischarten':'Figurenvorlagen')+'"></div></details>');
    setupAppearancePicker(a,reopen,scroll);
  }
  refreshContext(a);
- $('#aliasForm').onsubmit=e=>{e.preventDefault();const name=$('#alias').value.trim();if(name)prefs.aliases[id]=name;else delete prefs.aliases[id];savePrefs();render();detail(id,a);announce('Figurname gespeichert.')};
+ $('#aliasForm').onsubmit=e=>{e.preventDefault();const name=$('#alias').value.trim();if(name)prefs.aliases[id]=name;else delete prefs.aliases[id];savePrefs();render();detail(id,a);announce(t('Figurname gespeichert.'))};
  $('#toggleHidden').onclick=()=>{if(prefs.hidden[id])delete prefs.hidden[id];else prefs.hidden[id]=true;savePrefs();dialog.close();render()};
- const form=$('#replyForm');if(form)form.onsubmit=e=>{e.preventDefault();if(!$('#reply').value.trim()){ $('#reply').focus();return }a.status='work';decorate(a);a.question='';a.task='Setzt die Aufgabe mit deiner Rückmeldung fort.';a.next=Date.now()+60000;pushEvent(a,'arbeitet nach deiner Rückmeldung weiter.');playStatusTone(['work']);dialog.close();render();announce(a.name+' arbeitet weiter.')};
+ const form=$('#replyForm');if(form)form.onsubmit=e=>{e.preventDefault();if(!$('#reply').value.trim()){ $('#reply').focus();return }a.status='work';decorate(a);a.question='';a.task='Setzt die Aufgabe mit deiner Rückmeldung fort.';a.next=Date.now()+60000;pushEvent(a,'arbeitet nach deiner Rückmeldung weiter.');playStatusTone(['work']);dialog.close();render();announce(t('{name} arbeitet weiter.',{name:nameOf(a)}))};
  paint()
 }
 function refreshContext(a){
@@ -815,19 +888,19 @@ function refreshContext(a){
  const meter=$('#contextMeter');
  const hint=$('#contextHint');
  const known=a.contextPressure!=null;
- const estimated=a.contextLimitEstimated?'ca. ':'';
+ const estimated=a.contextLimitEstimated?t('ca. '):'';
  meter.hidden=!known;
  if(known){
    const remaining=1-a.contextPressure;
-   label.textContent=estimated+formatPercent(remaining)+' frei · '+ageNames[a.ageStage];
+   label.textContent=estimated+t('{percent} frei · {age}',{percent:formatPercent(remaining),age:t(ageNames[a.ageStage])});
    $('i',meter).style.width=(remaining*100)+'%';
    const remainingTokens=Math.max(0,a.contextLimit-a.contextTokens);
-   hint.textContent=estimated+formatTokens(remainingTokens)+' Tokens bis zur Komprimierung. '+formatTokens(a.contextTokens)+' belegt.';
+   hint.textContent=estimated+t('{remaining} Tokens bis zur Komprimierung. {used} belegt.',{remaining:formatTokens(remainingTokens),used:formatTokens(a.contextTokens)});
  }else{
-   label.textContent='Verbleibender Kontext unbekannt';
-   hint.textContent=a.contextCompactionDisabled?'Automatische Komprimierung ist deaktiviert.'
-     :Number.isFinite(a.contextTokens)?formatTokens(a.contextTokens)+' Tokens belegt. Es fehlt die Komprimierungsgrenze dieser Sitzung.'
-     :'Die Quelle liefert gerade keine Kontextdaten.';
+   label.textContent=t('Verbleibender Kontext unbekannt');
+   hint.textContent=a.contextCompactionDisabled?t('Automatische Komprimierung ist deaktiviert.')
+     :Number.isFinite(a.contextTokens)?t('{used} Tokens belegt. Es fehlt die Komprimierungsgrenze dieser Sitzung.',{used:formatTokens(a.contextTokens)})
+     :t('Die Quelle liefert gerade keine Kontextdaten.');
  }
  const portrait=$('.dialogAgent canvas',content);
  if(portrait)Art().avatar(portrait,figureIndex(a),a.ageStage,theme,figureStyle);
@@ -850,7 +923,7 @@ function chooseAgent(e){
      const fallback=root===$('#figures')?$('#pause'):root===$('#agentList')?$('#visibility'):$('#close');
      (next??fallback).focus();
    }
-   announce('Fertigmeldung ausgeblendet.');
+   announce(t('Fertigmeldung ausgeblendet.'));
    return;
  }
  const b=e.target.closest('[data-id]');
@@ -894,7 +967,7 @@ function moveSeat(id,to){
  saveSeats();
  render();
  const partner=other!==undefined&&teamAgents().find(a=>a.id===other);
- announce(partner?nameOf(agent)+' und '+nameOf(partner)+' haben die Plätze getauscht.':nameOf(agent)+' hat den Platz gewechselt.');
+ announce(partner?t('{first} und {second} haben die Plätze getauscht.',{first:nameOf(agent),second:nameOf(partner)}):t('{name} hat den Platz gewechselt.',{name:nameOf(agent)}));
  return true;
 }
 const stageEl=$('#stage');
@@ -903,10 +976,10 @@ slotLayer.className='seatSlots';slotLayer.id='seatSlots';slotLayer.setAttribute(
 stageEl.append(slotLayer);
 let swallowClick=false;
 function slotLabel(slot,target){
- if(slot.seat===drag.from)return target?'Zurück':'↩';
+ if(slot.seat===drag.from)return target?t('Zurück'):'↩';
  const occupant=drag.occupants.get(slot.seat);
- if(occupant)return target?'Tauschen mit '+nameOf(occupant):'⇄';
- return target?'Hierhin setzen':'+';
+ if(occupant)return target?t('Tauschen mit {name}',{name:nameOf(occupant)}):'⇄';
+ return target?t('Hierhin setzen'):'+';
 }
 function startDrag(){
  const agent=active().find(a=>a.id===drag.id);
@@ -923,7 +996,7 @@ function startDrag(){
    const el=document.createElement('div');
    el.className='seatShade '+(room==='gpt'?'left':'right');
    const note=document.createElement('b');
-   note.textContent='Nur '+providers[room]+'-Figuren';
+   note.textContent=t('Nur {provider}-Figuren',{provider:providers[room]});
    el.append(note);
    return el;
  }):[];
@@ -966,7 +1039,15 @@ function moveDrag(x,y){
  if(target===drag.target)return;
  if(drag.target){drag.target.el.classList.remove('target');$('span',drag.target.el).textContent=slotLabel(drag.target,false)}
  drag.target=target;
- if(target){target.el.classList.add('target');$('span',target.el).textContent=slotLabel(target,true)}
+ if(target){
+   target.el.classList.add('target');
+   const label=$('span',target.el);
+   label.textContent=slotLabel(target,true);
+   label.style.removeProperty('--label-shift');
+   const rect=label.getBoundingClientRect();
+   const shift=Math.max(0,r.left+4-rect.left)-Math.max(0,rect.right-r.right+4);
+   if(shift)label.style.setProperty('--label-shift',(shift*label.offsetWidth/rect.width)+'px');
+ }
 }
 function endDrag(drop){
  const current=drag;
@@ -1003,8 +1084,8 @@ window.addEventListener('blur',()=>{if(drag)endDrag(false)});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&drag?.active){e.preventDefault();e.stopImmediatePropagation();endDrag(false)}},true);
 // Nach dem Ablegen kein Detailfenster öffnen.
 document.addEventListener('click',e=>{if(swallowClick){swallowClick=false;e.preventDefault();e.stopPropagation()}},true);
-$('#notice').onclick=()=>{const list=data.filter(a=>a.status==='input');if(list.length===1){detail(list[0].id);return}openDialog('POSTEINGANG','<h2>Offene Rückfragen</h2>'+(list.length?'<div class="dialogList">'+list.map(member).join('')+'</div>':'<p>Alle Agenten haben gerade, was sie brauchen.</p>'))};
-function log(){openDialog('VERLAUF','<h2>Aktivität</h2><div class="logList">'+eventsHTML(events)+'</div>')}
+$('#notice').onclick=()=>{const list=data.filter(a=>a.status==='input');if(list.length===1){detail(list[0].id);return}openDialog(t('POSTEINGANG'),`<h2>${t('Offene Rückfragen')}</h2>`+(list.length?'<div class="dialogList">'+list.map(member).join('')+'</div>':`<p>${t('Alle Agenten haben gerade, was sie brauchen.')}</p>`))};
+function log(){openDialog(t('VERLAUF'),`<h2>${t('Aktivität')}</h2><div class="logList">`+eventsHTML(events)+'</div>')}
 $('#navLog').onclick=log;$('#showLog').onclick=log;$('#navStudio').onclick=()=>($('#scroller')||window).scrollTo({top:0,behavior:'smooth'});
 function simulate(){
  if(source!=='demo'||document.hidden)return;
@@ -1016,7 +1097,7 @@ function simulate(){
      a.contextTokens+=400+(a.index%4)*210;
      const old=a.ageStage;
      decorate(a);
-     if(old!==a.ageStage){pushEvent(a,'hat die Altersstufe „'+ageNames[a.ageStage]+'“ erreicht.');changed=true}
+     if(old!==a.ageStage){pushEvent(a,'hat die Altersstufe „{age}“ erreicht.',now,{ageStage:a.ageStage});changed=true}
      if(a.id===selectedId)refreshContext(a);
    }
    if(a.next>now||a.status==='input'||a.id===selectedId)continue;
@@ -1031,7 +1112,7 @@ function simulate(){
      a.question='Soll ich mit dem aktuellen Entwurf weiterarbeiten?';
      a.task='Wartet auf die Freigabe des Entwurfs.';
      pushEvent(a,'braucht deine Eingabe.');
-     announce(a.name+' braucht deine Eingabe.');
+     announce(t('{name} braucht deine Eingabe.',{name:nameOf(a)}));
    }else{
      a.status='rest';
      a.task='Hat die Aufgabe abgeschlossen und macht eine Pause.';
@@ -1077,7 +1158,7 @@ async function pollLive(first=false){
   const needsInput=children.find(h=>h.status==='input');
   return {...a,...(needsInput&&a.status!=='input'?{status:'input',inputConfirmed:true,inputSince:needsInput.inputSince,
     question:'Ein Unteragent braucht deine Eingabe in dieser Sitzung.'}:{}),
-    helpers:children.map(({id,name,status})=>({id,name,status}))};
+    helpers:children.map(({id,name,status,hasTitle})=>({id,name,status,hasTitle}))};
  });
  const next=reported.filter(a=>!a.ended);
  const before=source==='local'?data:[];if(first||source!=='local')events=[];
@@ -1097,7 +1178,7 @@ async function pollLive(first=false){
    }
    if(!a.ended&&(!old||old.status!==a.status)&&(!(completed||settled)||a.status!=='rest')){
      pushEvent(a,{work:'ist bei der Arbeit.',rest:'macht eine Pause.',input:'braucht deine Eingabe.'}[a.status]);
-     if(a.status==='input')announce(a.name+' braucht deine Eingabe.');
+     if(a.status==='input')announce(t('{name} braucht deine Eingabe.',{name:nameOf(a)}));
    }
  }
  for(const a of before)if(!next.some(n=>n.id===a.id))pushEvent(a,payload.providers?.[a.provider]?.available===false?'ist derzeit nicht erreichbar.':'wird nicht mehr als offene Sitzung gemeldet.');
@@ -1124,22 +1205,48 @@ async function pollLive(first=false){
 function visibility(){
  const current=teamAgents().filter(inView);
  const visible=visibleTeam();
- const options=IDLE_OPTIONS;
  const rows=current.map(a=>{
-   const reason=hiddenReason(a)||(visible.includes(a)?'Sichtbar':'Anzeigelimit erreicht');
+   const reason=hiddenReason(a)||(visible.includes(a)?t('Sichtbar'):t('Anzeigelimit erreicht'));
    const on=!prefs.hidden[a.id];
-   return '<label class="visRow"><span><strong>'+esc(nameOf(a))+'</strong><small>'+(provider==='split'?providers[a.provider]+' · ':'')+reason+'</small></span><input type="checkbox" aria-label="'+esc(nameOf(a))+' zulassen" data-allow="'+esc(a.id)+'" '+(on?'checked':'')+'></label>';
+   return '<label class="visRow"><span><strong>'+esc(nameOf(a))+'</strong><small>'+(provider==='split'?providers[a.provider]+' · ':'')+reason+'</small></span><input type="checkbox" aria-label="'+esc(t('{name} zulassen',{name:nameOf(a)}))+'" data-allow="'+esc(a.id)+'" '+(on?'checked':'')+'></label>';
  }).join('');
- openDialog('TEAM / '+(providers[provider]??'GEMEINSAM'),'<h2>Sichtbarkeit</h2><label for="idleLimit">Pausierende Figuren ausblenden nach</label><select id="idleLimit">'+options.map(([k,v])=>'<option value="'+k+'" '+(prefs.idleMinutes===k?'selected':'')+'>'+v+'</option>').join('')+'</select><p class="hint">Figuren behalten ihren Platz, solange er verfügbar ist. Rückfragen und ungelesene Abschlüsse haben Vorrang.</p><label for="listDays">Inaktive Agenten aus der Liste entfernen nach</label><select id="listDays">'+LIST_DAYS.map(d=>'<option value="'+d+'" '+(prefs.listDays===d?'selected':'')+'>'+d+(d===1?' Tag':' Tagen')+' ohne Aktivität</option>').join('')+'</select><h3>Figuren einzeln anzeigen</h3>'+rows+'<p class="hint">Manuell ausgeblendete Figuren bleiben verborgen. Ihre Rückfragen erscheinen weiterhin in der Benachrichtigung.</p>');
+ const idle=IDLE_OPTIONS.map(([minutes,label])=>
+   `<option value="${minutes}" ${prefs.idleMinutes===minutes?'selected':''}>${t(label)}</option>`).join('');
+ const inactive=LIST_DAYS.map(days=>
+   `<option value="${days}" ${prefs.listDays===days?'selected':''}>${t(days===1?'{count} Tag ohne Aktivität':'{count} Tagen ohne Aktivität',{count:days})}</option>`).join('');
+ openDialog('TEAM / '+(providers[provider]??t('GEMEINSAM')),`
+   <h2>${t('Sichtbarkeit')}</h2>
+   <label for="idleLimit">${t('Pausierende Figuren ausblenden nach')}</label><select id="idleLimit">${idle}</select>
+   <p class="hint">${t('Figuren behalten ihren Platz, solange er verfügbar ist. Rückfragen und ungelesene Abschlüsse haben Vorrang.')}</p>
+   <label for="listDays">${t('Inaktive Agenten aus der Liste entfernen nach')}</label><select id="listDays">${inactive}</select>
+   <h3>${t('Figuren einzeln anzeigen')}</h3>${rows}
+   <p class="hint">${t('Manuell ausgeblendete Figuren bleiben verborgen. Ihre Rückfragen erscheinen weiterhin in der Benachrichtigung.')}</p>`);
  $('#idleLimit').onchange=e=>{prefs.idleMinutes=Number(e.target.value);savePrefs();render();visibility()};
  $('#listDays').onchange=e=>{prefs.listDays=Number(e.target.value);savePrefs();render();visibility();void pollLive()};
  all('[data-allow]',content).forEach(b=>b.onchange=()=>{if(b.checked)delete prefs.hidden[b.dataset.allow];else prefs.hidden[b.dataset.allow]=true;savePrefs();render();visibility()});
 }
 $('#visibility').onclick=visibility;
+function sourceMessage(message){
+ if(!message)return '';
+ const translated=t(message);
+ if(PixelLocale.language==='de'||translated!==message)return translated;
+ for(const [pattern,label,key] of [
+  [/^(\d+) Fenster verbunden$/,'{count} Fenster verbunden','count'],
+  [/^(\d+) Sitzungen · Statusmeldungen empfangen$/,'{count} Sitzungen · Statusmeldungen empfangen','count'],
+  [/^Konfiguration ist keine reguläre Datei: (.*)$/s,'Konfiguration ist keine reguläre Datei: {path}','path'],
+  [/^Konfiguration nicht lesbar: (.*)$/s,'Konfiguration nicht lesbar: {path}','path'],
+  [/^Ungültige Hook-Liste: (.*)$/s,'Ungültige Hook-Liste: {event}','event'],
+  [/^Konfiguration konnte nicht gespeichert werden: (.*)$/s,'Konfiguration konnte nicht gespeichert werden: {path}','path']
+ ]){
+  const match=message.match(pattern);
+  if(match)return t(label,{[key]:match[1]});
+ }
+ return message;
+}
 function sourceStatus(key){
- if(!sourceSettings.sources[key])return 'Deaktiviert';
- if(!sourceSettings.live)return 'Demobetrieb';
- return sourceDetails[key]?.message||(connectionError?'Abruf fehlgeschlagen':'Wird geprüft …');
+ if(!sourceSettings.sources[key])return t('Deaktiviert');
+ if(!sourceSettings.live)return t('Demobetrieb');
+ return sourceMessage(sourceDetails[key]?.message)||(connectionError?t('Abruf fehlgeschlagen'):t('Wird geprüft …'));
 }
 function refreshSourceReport(){
  const report=$('#sourcesReport');
@@ -1154,15 +1261,15 @@ async function configureHooks(install){
  if(!install||sourceSettings.sources.codexEvents)selected.push('codex');
  if(!install||sourceSettings.sources.claudeEvents)selected.push('claude');
  const message=$('#connectMsg'),button=$(install?'#setupHooks':'#removeHooks');
- if(!selected.length){message.textContent='Wähle Codex / Work oder Claude Code.';return}
- if(!bridge){message.textContent='Öffne Pixelwarte.app auf deinem Mac.';return}
+ if(!selected.length){message.textContent=t('Wähle Codex / Work oder Claude Code.');return}
+ if(!bridge){message.textContent=t('Öffne Pixelwarte.app auf deinem Mac.');return}
  button.disabled=true;
  try{
    const result=await bridge.postMessage({op:'hooks',sources:selected,install});
-   const report=result.error||selected.map(key=>result[key]?.message).filter(Boolean).join(' ');
+   const report=result.error?sourceMessage(result.error):selected.map(key=>sourceMessage(result[key]?.message)).filter(Boolean).join(' ');
    if(install&&selected.some(key=>result[key]?.ok)&&$('#useLive'))await $('#useLive').onclick();
    if($('#connectMsg')===message)message.textContent=report;
- }catch{message.textContent='Die Ereignisanbindung konnte nicht geändert werden.'}
+ }catch{message.textContent=t('Die Ereignisanbindung konnte nicht geändert werden.')}
  finally{button.disabled=false}
 }
 function changeSource(key,enabled){
@@ -1175,31 +1282,56 @@ function changeSource(key,enabled){
    for(const a of data)if(a.sourceKey===key)idleSince.delete(a.id);
    data=data.filter(a=>a.sourceKey!==key).map(a=>a.beforeWindow?.windowInput?.sourceKey===key?decorate(a.beforeWindow):a);
    providerInfo={};
-   if(!enabled)announce(sourceNames[key]+' deaktiviert.');
+   if(!enabled)announce(t('{name} deaktiviert.',{name:t(sourceNames[key])}));
    render();void syncAttention();
    void pollLive().then(refreshSourceReport);
  }
  refreshSourceReport();
 }
 function showSource(){
- const rows=Object.entries(sourceNames).map(([key,title])=>'<label class="visRow"><span><strong>'+esc(title)+'</strong><small data-source-status="'+key+'">'+esc(sourceStatus(key))+'</small></span><input type="checkbox" aria-label="'+esc(title)+'" data-source="'+key+'" '+(sourceSettings.sources[key]?'checked':'')+'></label>').join('');
- openDialog('PIXELWARTE','<h2>Verbindungen</h2><div id="sourcesReport" role="group" aria-label="Quellen und ihr Status">'+rows+'</div><p class="hint">Schalter gelten sofort. Nach dem Einschalten wartet Pixelwarte auf neue Sitzungsmeldungen. Installierte Hooks bleiben eingerichtet.</p><div class="dialogButtons"><button id="setupHooks" class="btn primary">Ereignisse einrichten</button><button id="useLive" class="btn">'+(sourceSettings.live?'Erneut prüfen':'Verbinden')+'</button></div><div class="dialogButtons"><button id="grant" class="btn">Bedienungshilfen…</button><button id="removeHooks" class="btn">Ereignisse entfernen</button></div><p class="hint" id="connectMsg" role="status">'+esc(lastConnectError)+'</p><button id="useDemo" class="btn">Demobetrieb</button>');
+ const rows=Object.entries(sourceNames).map(([key,title])=>'<label class="visRow"><span><strong>'+esc(t(title))+'</strong><small data-source-status="'+key+'">'+esc(sourceStatus(key))+'</small></span><input type="checkbox" aria-label="'+esc(t(title))+'" data-source="'+key+'" '+(sourceSettings.sources[key]?'checked':'')+'></label>').join('');
+ openDialog('PIXELWARTE',`
+   <h2>${t('Verbindungen')}</h2>
+   <div id="sourcesReport" role="group" aria-label="${t('Quellen und ihr Status')}">${rows}</div>
+   <p class="hint">${t('Schalter gelten sofort. Nach dem Einschalten wartet Pixelwarte auf neue Sitzungsmeldungen. Installierte Hooks bleiben eingerichtet.')}</p>
+   <div class="dialogButtons">
+     <button id="setupHooks" class="btn primary">${t('Ereignisse einrichten')}</button>
+     <button id="useLive" class="btn">${t(sourceSettings.live?'Erneut prüfen':'Verbinden')}</button>
+   </div>
+   <div class="dialogButtons">
+     <button id="grant" class="btn">${t('Bedienungshilfen…')}</button>
+     <button id="removeHooks" class="btn">${t('Ereignisse entfernen')}</button>
+   </div>
+   <p class="hint" id="connectMsg" role="status">${esc(t(lastConnectError))}</p>
+   <button id="useDemo" class="btn">${t('Demobetrieb')}</button>`);
  all('[data-source]',content).forEach(input=>input.onchange=()=>changeSource(input.dataset.source,input.checked));
  $('#setupHooks').onclick=()=>configureHooks(true);
  $('#removeHooks').onclick=()=>configureHooks(false);
- $('#grant').onclick=async()=>{if(!bridge)return;try{await bridge.postMessage({op:'permission'});$('#connectMsg').textContent='Aktiviere Pixelwarte in den Systemeinstellungen. Kehre dann zurück und klicke auf Verbinden.'}catch{$('#connectMsg').textContent='Öffne Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen.'}};
+ $('#grant').onclick=async()=>{
+   const message=$('#connectMsg');
+   if(!bridge){message.textContent=t('Öffne Pixelwarte.app auf deinem Mac.');return}
+   try{
+     await bridge.postMessage({op:'permission'});
+     message.textContent=t('Aktiviere Pixelwarte in den Systemeinstellungen. Kehre dann zurück und klicke auf Verbinden.');
+   }catch{message.textContent=t('Öffne Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen.')}
+ };
  $('#useLive').onclick=async()=>{
-   if(!bridge){$('#connectMsg').textContent='Öffne Pixelwarte.app auf deinem Mac.';return}
-   if(pollBusy){$('#connectMsg').textContent='Statusabfrage läuft. Bitte kurz warten.';return}
+   if(!bridge){$('#connectMsg').textContent=t('Öffne Pixelwarte.app auf deinem Mac.');return}
+   if(pollBusy){$('#connectMsg').textContent=t('Statusabfrage läuft. Bitte kurz warten.');return}
    sourceSettings.live=true;persistSources();
-   const btn=$('#useLive');btn.disabled=true;btn.textContent='Suche läuft …';
+   const btn=$('#useLive');btn.disabled=true;btn.textContent=t('Suche läuft …');
    const ok=await pollLive(source!=='local');
-   if(dialog.open && $('#sourcesReport')){refreshSourceReport();$('#connectMsg').textContent=ok?(enabledSources().length?'Die Quellen werden automatisch erneut geprüft.':'Alle Quellen sind deaktiviert.'):lastConnectError;btn.disabled=false;btn.textContent='Erneut prüfen'}
+   if(dialog.open && $('#sourcesReport')){refreshSourceReport();$('#connectMsg').textContent=ok?(enabledSources().length?t('Die Quellen werden automatisch erneut geprüft.'):t('Alle Quellen sind deaktiviert.')):t(lastConnectError);btn.disabled=false;btn.textContent=t('Erneut prüfen')}
  };
  $('#useDemo').onclick=()=>{epoch++;sourceSettings.live=false;persistSources();source='demo';void syncAttention();data=demo;connectionError=false;sourceDetails={};seedHistory();render();dialog.close()};
 }
 $('#connect').onclick=showSource;
-setSceneHeight(window.PixelStretch?.DEFAULT);renderSound();renderPause();renderCards();render();startFrames();
+$('#language').onchange=e=>{
+ PixelLocale.setLanguage(e.target.value);
+ announce('');
+ renderLanguage();
+};
+setSceneHeight(window.PixelStretch?.DEFAULT);renderLanguage();startFrames();
 void syncEventSources();
 if(autoLive){source='local';data=[];events=[];render();pollLive(true)}
 setInterval(async()=>{

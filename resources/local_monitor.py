@@ -43,7 +43,8 @@ CLAUDE_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"
 MAX_CANDIDATES = 64
 DEFAULT_SOCKET = CODEX_DIR / "app-server-control/app-server-control.sock"
 MAX_BYTES = 2 * 1024 * 1024
-FRONTEND = ("index.html", "style.css", "app.js", "art.js", "icon.svg")
+FRONTEND = ("index.html", "style.css", "locale.js", "app.js", "art.js", "kiesel.js",
+            "abenteuer.js", "klassikneu.js", "stretch.js", "atmo.js", "dim.js", "mood.js", "icon.svg")
 DOWNLOAD = "pixelwarte-lokal.zip"
 TASK = {"work": "Bearbeitet einen Auftrag", "rest": "Bereit für den nächsten Auftrag",
         "input": "Wartet auf deine Eingabe", "open": "Status der Sitzung ist unklar."}

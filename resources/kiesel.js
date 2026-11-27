@@ -190,10 +190,16 @@
     'Ben', 'Lu', 'Ole', 'Ivy', 'Tom', 'Zia', 'Max', 'Ada', 'Kai', 'Mia', 'Jon', 'Eda', 'Leo', 'Tim', 'Yara', 'Rio', 'Fee', 'Gil', 'Hana', 'Ugo'].map((name, i) => {
     const plant = PLANTS[i % PLANTS.length], color = COLOR_KEYS[(i * 5) % COLOR_KEYS.length], extra = EXTRAS[i % EXTRAS.length];
     const scarf = i % 7 === 3 ? SCARVES[i % 3] : '';
-    return { name, description: COLOR_NAMES[color] + ' mit ' + PLANT_NAMES[plant] + (EXTRA_NAMES[extra] || '') + (scarf ? ' und Schal' : ''),
+    return { name,
       shape: plant, color, plant, extra, scarf, accent: ACCENTS[i % ACCENTS.length], bloom: BLOOMS[i % BLOOMS.length] };
   });
-  const appearances = LOOKS.map(({ name, description, shape }) => ({ name, description, shape }));
+  const appearances = LOOKS.map(({ name, shape, color, plant, extra, scarf }) => ({
+    name, shape,
+    get description() {
+      return t('{color} mit {plant}', { color: t(COLOR_NAMES[color]), plant: t(PLANT_NAMES[plant]) })
+        + (extra ? t(EXTRA_NAMES[extra]) : '') + (scarf ? t(' und Schal') : '');
+    }
+  }));
   const lookOf = index => LOOKS[mod(index, LOOKS.length)];
   const ageOf = v => Number.isInteger(v) ? Math.min(3, Math.max(0, v)) : 0;
   const AGE_GREY = [0, .12, .3, .5];

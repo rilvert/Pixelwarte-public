@@ -301,7 +301,16 @@ body.seatDragging, body.seatDragging * { cursor: grabbing !important; }
 .seatSlot span { position: absolute; left: 50%; bottom: calc(100% + 3px); transform: translateX(-50%); font: 700 10px/1.2 var(--mono); white-space: nowrap; padding: 1px 4px; color: #10180f; background: #c2ed8b; box-shadow: 1px 1px #10180f; }
 .seatSlot.swap span { background: #f1bf75; }
 .seatSlot.origin span { background: #e6e3ec; }
-.seatSlot.target span { padding: 2px 6px; z-index: 1; }
+.seatSlot.target span {
+  width: max-content;
+  max-width: min(160px, 80vw);
+  padding: 2px 6px;
+  transform: translateX(calc(-50% + var(--label-shift, 0px)));
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+  z-index: 1;
+}
 @keyframes seat-slot { 50% { opacity: .55; } }
 .animationPaused .seatSlot { animation: none; }
 #pause[aria-pressed="true"] { box-shadow: inset 0 0 0 1px currentColor; }
@@ -395,3 +404,26 @@ dialog label[for="listDays"] { font-size: 13px; font-weight: 600; display: block
 .scroller::-webkit-scrollbar-thumb:hover, #agentList::-webkit-scrollbar-thumb:hover { background: #e6e7dc; }
 .scroller::-webkit-scrollbar-thumb:active, #agentList::-webkit-scrollbar-thumb:active { background: #bbc2b7; }
 .scroller::-webkit-scrollbar-corner, #agentList::-webkit-scrollbar-corner { background: transparent; }
+
+#language {
+  flex: none;
+  font: inherit;
+  padding: 3px 5px;
+}
+#language:focus-visible { outline: 2px dotted #39543c; outline-offset: 1px; }
+.topright .mode { min-width: 0; }
+.topright .mode i, .sceneTitle .liveDot, .legend .statusDot { flex-shrink: 0; }
+.headline, .sceneHeader { gap: 8px; }
+.headline .notice { flex-shrink: 0; }
+.themes .sectionHead, .designSwitch { flex-wrap: wrap; }
+.cardName, .appearanceChoice > span { min-width: 0; overflow-wrap: anywhere; }
+.agentText small { white-space: normal; overflow-wrap: anywhere; }
+.visRow, .dialogAgent, #connectMsg { overflow-wrap: anywhere; }
+@media (max-width: 400px) {
+  .classic .topinner { gap: 4px 10px; flex-wrap: wrap; padding-block: 4px; }
+  .classic .providers { height: auto; flex-wrap: wrap; }
+  .classic .provider { padding-inline: 6px; gap: 4px; }
+  .sceneHeader { flex-wrap: wrap; }
+  .sceneHeader .controls { margin-inline-start: auto; }
+  .appearanceGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

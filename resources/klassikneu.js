@@ -98,17 +98,22 @@
     c.putImageData(img, 0, 0);
   }
 
-  // Kleine Pixelschrift für Schilder (COFFEE, MENU, OPEN, CAFE …)
+  // Kleine Pixelschrift für Schilder. Die Umlautpunkte liegen oberhalb der Buchstaben.
   const FONT = {
     A: ['010', '101', '111', '101', '101'], C: ['011', '100', '100', '100', '011'], E: ['111', '100', '110', '100', '111'],
     F: ['111', '100', '110', '100', '100'], M: ['10001', '11011', '10101', '10001', '10001'], N: ['1001', '1101', '1011', '1001', '1001'],
     O: ['010', '101', '101', '101', '010'], P: ['110', '101', '110', '100', '100'], U: ['101', '101', '101', '101', '111'],
+    Ü: ['101', '101', '101', '101', '111'],
     T: ['111', '010', '010', '010', '010'], L: ['100', '100', '100', '100', '111'], S: ['011', '100', '010', '001', '110'],
     R: ['110', '101', '110', '101', '101'], I: ['1', '1', '1', '1', '1'], K: ['101', '101', '110', '101', '101'], ' ': ['00', '00', '00', '00', '00']
   };
   function text(c, x, y, str, col, scale = 1, gap = 1) {
     for (const ch of str) {
       const rows = FONT[ch] || FONT[' '];
+      if (ch === 'Ü') {
+        R(c, x, y - 2 * scale, scale, scale, col);
+        R(c, x + 2 * scale, y - 2 * scale, scale, scale, col);
+      }
       rows.forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i] === '1') R(c, x + i * scale, y + j * scale, scale, scale, col); });
       x += (rows[0].length + gap) * scale;
     }
@@ -1302,10 +1307,12 @@
       R(c, cx - 7, 16, 14, 10, '#e8c89a'); R(c, cx - 6, 17, 12, 8, '#4e2e1e'); R(c, cx - 6, 17, 12, 1, '#e8c89a');
       R(c, cx + 7, 18, 3, 1, '#e8c89a'); R(c, cx + 9, 18, 1, 4, '#e8c89a'); R(c, cx + 7, 21, 3, 1, '#e8c89a');
       R(c, cx - 9, 27, 18, 1, '#e8c89a');
-      text(c, cx - Math.floor(textWidth('COFFEE', 2) / 2), 31, 'COFFEE', '#e8c89a', 2);
+      const coffee = t('KAFFEE');
+      text(c, cx - Math.floor(textWidth(coffee, 2) / 2), 31, coffee, '#e8c89a', 2);
       // Menütafel
       frame(c, 382, 6, 86, 48, '#5a3622', '#2a2a26');
-      text(c, 425 - Math.floor(textWidth('MENU') / 2), 12, 'MENU', '#e8dcc4');
+      const menu = t('MENÜ');
+      text(c, 425 - Math.floor(textWidth(menu) / 2), 12, menu, '#e8dcc4');
       R(c, 400, 18, 50, 1, alpha('#e8dcc4', .4));
       for (let k = 0; k < 5; k++) { const y = 22 + k * 5; R(c, 390, y, 22 + (k * 7) % 14, 1, alpha('#e8dcc4', .75)); R(c, 446, y, 9, 1, alpha('#e8dcc4', .75)); for (let x = 414 + (k * 7) % 14; x < 444; x += 3) P(c, x, y, alpha('#e8dcc4', .3)); }
       R(c, 421, 47, 3, 1, '#e8a0a0'); R(c, 425, 47, 3, 1, '#e8a0a0'); R(c, 422, 48, 5, 1, '#e8a0a0'); R(c, 423, 49, 3, 1, '#e8a0a0'); P(c, 424, 50, '#e8a0a0');
@@ -1331,7 +1338,7 @@
         for (let k = 1; k < 3; k++) R(c, x + Math.round(w * k / 3) - 1, y, 2, h, fr);
       }
       const [ox, oy] = this.windows[0];
-      text(c, ox + 6, oy + 4, 'OPEN', alpha('#ffb860', .9));
+      text(c, ox + 6, oy + 4, t('OFFEN'), alpha('#ffb860', .9));
       // Lichtkegel der Hängelampen fallen vor dem rechten Fenster
       for (const lx of [276, 316, 356]) cone(c, lx, 30, 30, 8, 30, '#ffd890', .17);
       hangingPlant(c, 120, 0, 18, 3, -TOP);
@@ -2175,7 +2182,7 @@
   // Je Welt und Höhe: deckt die ganze Fläche W × H2 ab, gezeichnet in den alten Koordinaten (um TOP verschoben).
   const backdropCache = new Map();
   function backdrop(theme, H2 = H + TOP) {
-    const key = theme + '|' + H2;
+    const key = theme + '|' + H2 + (theme === 'cafe' ? '|' + PixelLocale.language : '');
     if (backdropCache.has(key)) return backdropCache.get(key);
     const room = ROOMS[theme];
     const [cv, c] = layer(W, H2);

@@ -1,6 +1,6 @@
 # Pixelwarte
 
-A little pixel world where I can see which Codex and Claude agents are working, done, or need me. I built it for fun, and the UI is only in German. Hope it makes you smile!
+A little pixel world where I can see which Codex and Claude agents are working, done, or need me. I built it for fun, and the upcoming release offers the UI in English and German. Hope it makes you smile!
 
 ## What it does
 
